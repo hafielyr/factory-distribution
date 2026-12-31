@@ -46,10 +46,12 @@ The product repo provides:
 
 ## Versioning
 
-Product repos pin a tag: `uses: hafielyr/factory-distribution/growth/week-plan@v1`. Change the instructions or actions
-on `main`, try them from a product with `@main`, then move the tag: `git tag -f v1 && git push -f origin v1` for a
-compatible change, or `v2` for a breaking one (a renamed input or output file). That way a factory change can't break a
-product in the middle of a campaign.
+Product repos pin the `v1` branch: `uses: hafielyr/factory-distribution/growth/week-plan@v1`. Change the instructions
+or actions on `main`, try them from a product with `@main`, then move `v1` forward for a compatible change
+(`git push origin main:v1`), or start `v2` for a breaking one (a renamed input or output file). That way a factory
+change can't break a product in the middle of a campaign. (`v1` is a branch rather than a tag only because the tool
+that set this repo up could not push tags; replacing it with a tag later works the same for callers once the branch is
+deleted.)
 
 This repo is public, so product repos can use these actions with no access settings. Keep secrets, data and anything
 product-specific out of it.
