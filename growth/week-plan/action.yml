@@ -1,0 +1,86 @@
+name: Growth week plan
+description: >-
+  Reads the product's numbers (out/), its growth context and the last weekly issues, has Claude Code write this week's
+  plan and assets, opens the new weekly issue and closes the previous one. Run week-start and the product's metrics
+  step first.
+inputs:
+  claude-code-oauth-token:
+    description: Claude Code token from `claude setup-token` (Pro or Max subscription).
+    required: true
+  github-token:
+    description: Token that can read, create and close issues in the product repo (usually github.token).
+    required: true
+  title:
+    description: The issue title from week-start.
+    required: true
+  context-dir:
+    description: Folder in the product repo that holds context.md and ideas.md.
+    default: growth
+  label:
+    description: Label that marks the weekly issues.
+    default: growth-week
+  history:
+    description: How many earlier weekly issues the agent reads.
+    default: "4"
+  max-turns:
+    description: Claude Code turn limit.
+    default: "40"
+  assignee:
+    description: GitHub login to assign the new issue to. Empty for none.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Gather the inputs
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        CONTEXT_DIR: ${{ inputs.context-dir }}
+        LABEL: ${{ inputs.label }}
+        HISTORY: ${{ inputs.history }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: |
+        test -s out/metrics.md || { echo "::error::out/metrics.md is missing. Run the product's metrics step before this action."; exit 1; }
+        test -s "$CONTEXT_DIR/context.md" || { echo "::error::$CONTEXT_DIR/context.md is missing."; exit 1; }
+        cp "$CONTEXT_DIR/context.md" out/context.md
+        if [ -f "$CONTEXT_DIR/ideas.md" ]; then cp "$CONTEXT_DIR/ideas.md" out/ideas.md; else echo "No ideas yet." > out/ideas.md; fi
+        cp "$ACTION_DIR/../prompts/weekly.md" out/instructions.md
+        rm -f out/issue.md
+        mkdir -p out/history
+        i=0
+        for n in $(gh issue list --label "$LABEL" --state all --limit "$HISTORY" --json number -q '.[].number'); do
+          i=$((i + 1))
+          gh issue view "$n" --json title,body,comments,state \
+            -q '"# " + .title + " (" + .state + ")\n\n" + .body + "\n\n## Comments\n\n" + ([.comments[] | "**" + .author.login + "** (" + .createdAt + "):\n" + .body] | join("\n\n"))' \
+            > "out/history/$i-issue-$n.md"
+        done
+        echo "Inputs ready: $(ls out | tr '\n' ' ') with $i earlier issue(s)."
+
+    - name: Write the plan with Claude Code
+      uses: anthropics/claude-code-action@v1
+      with:
+        claude_code_oauth_token: ${{ inputs.claude-code-oauth-token }}
+        github_token: ${{ inputs.github-token }}
+        prompt: |
+          Follow out/instructions.md exactly. All your inputs are in out/. Write only out/issue.md.
+        claude_args: >-
+          --allowedTools "Read,Glob,Grep,Write"
+          --max-turns ${{ inputs.max-turns }}
+
+    - name: Open the issue and close last week's
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TITLE: ${{ inputs.title }}
+        LABEL: ${{ inputs.label }}
+        ASSIGNEE: ${{ inputs.assignee }}
+      run: |
+        test -s out/issue.md || { echo "::error::Claude wrote no out/issue.md. A used-up Claude window fails here; run the workflow again after it resets."; exit 1; }
+        previous=$(gh issue list --label "$LABEL" --state open --json number -q '.[].number')
+        args=(--title "$TITLE" --label "$LABEL" --body-file out/issue.md)
+        if [ -n "$ASSIGNEE" ]; then args+=(--assignee "$ASSIGNEE"); fi
+        url=$(gh issue create "${args[@]}")
+        for n in $previous; do
+          gh issue close "$n" --comment "Next week's plan: $url"
+        done
+        echo "Opened $url" >> "$GITHUB_STEP_SUMMARY"

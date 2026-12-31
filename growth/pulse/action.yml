@@ -1,0 +1,31 @@
+name: Growth pulse
+description: >-
+  Posts the product's daily numbers (a markdown file its metrics step wrote) as a comment on the open weekly issue,
+  and to the run summary. No AI.
+inputs:
+  github-token:
+    description: Token that can comment on issues in the product repo (usually github.token).
+    required: true
+  metrics-file:
+    description: Markdown file with the numbers.
+    default: out/metrics.md
+  label:
+    description: Label that marks the weekly issues.
+    default: growth-week
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        FILE: ${{ inputs.metrics-file }}
+        LABEL: ${{ inputs.label }}
+      run: |
+        test -s "$FILE" || { echo "::error::$FILE is missing. Run the product's metrics step before this action."; exit 1; }
+        cat "$FILE" >> "$GITHUB_STEP_SUMMARY"
+        issue=$(gh issue list --label "$LABEL" --state open --limit 1 --json number -q '.[0].number')
+        if [ -n "$issue" ]; then
+          gh issue comment "$issue" --body-file "$FILE"
+        else
+          echo "No open weekly issue yet; the numbers are in this run's summary."
+        fi

@@ -1,0 +1,44 @@
+# Copy to the product repo's .github/workflows/. Replace the metrics step with the product's own.
+name: Growth week
+
+on:
+  schedule:
+    - cron: "17 23 * * 0" # Monday 06:17 Asia/Jakarta
+    - cron: "17 5 * * 1" # Monday 12:17 Asia/Jakarta, only if the morning run made no issue
+  workflow_dispatch:
+
+concurrency:
+  group: growth-week
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+  id-token: write
+
+jobs:
+  week:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: growth
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: week
+        uses: hafielyr/factory-distribution/growth/week-start@v1
+        with:
+          github-token: ${{ github.token }}
+
+      # Product-specific: write out/metrics.md and out/metrics.json (and optionally out/catalog.json,
+      # out/content-seed.json) for the weeks before ${{ steps.week.outputs.today }}. Counts only, no personal data.
+      - name: Read the numbers
+        if: steps.week.outputs.skip != 'true'
+        run: ./growth/metrics.sh weekly "${{ steps.week.outputs.today }}"
+
+      - if: steps.week.outputs.skip != 'true'
+        uses: hafielyr/factory-distribution/growth/week-plan@v1
+        with:
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github-token: ${{ github.token }}
+          title: ${{ steps.week.outputs.title }}
+          assignee: ${{ github.repository_owner }}

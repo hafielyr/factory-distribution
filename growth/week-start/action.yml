@@ -1,0 +1,59 @@
+name: Growth week start
+description: >-
+  Names this week's growth issue, skips when it already exists, and writes out/run.json for the product's metrics step
+  and the week-plan action.
+inputs:
+  github-token:
+    description: Token that can read and create issues in the product repo (usually github.token).
+    required: true
+  label:
+    description: Label that marks the weekly issues.
+    default: growth-week
+  timezone:
+    description: IANA time zone for days and weeks.
+    default: Asia/Jakarta
+outputs:
+  today:
+    description: Today's date in the time zone (YYYY-MM-DD).
+    value: ${{ steps.name.outputs.today }}
+  week:
+    description: ISO week, for example 2027-W02.
+    value: ${{ steps.name.outputs.week }}
+  title:
+    description: The weekly issue's title.
+    value: ${{ steps.name.outputs.title }}
+  skip:
+    description: "'true' when this week's issue already exists."
+    value: ${{ steps.name.outputs.skip }}
+runs:
+  using: composite
+  steps:
+    - id: name
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TZ: ${{ inputs.timezone }}
+        LABEL: ${{ inputs.label }}
+      run: |
+        today=$(date +%F)
+        week=$(date +%G-W%V)
+        weekid=$(date +%Gw%V)
+        monday=$(date -d "$today -$(( $(date +%u) - 1 )) days" +%F)
+        sunday=$(date -d "$monday +6 days" +%F)
+        title="Growth week $week ($monday to $sunday)"
+        {
+          echo "today=$today"
+          echo "week=$week"
+          echo "title=$title"
+        } >> "$GITHUB_OUTPUT"
+        gh label create "$LABEL" --color 1D76DB --description "Weekly distribution loop" --force >/dev/null
+        existing=$(gh issue list --label "$LABEL" --state all --search "in:title \"Growth week $week\"" --json number -q '.[0].number')
+        if [ -n "$existing" ]; then
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          echo "This week's issue already exists (#$existing); nothing to do." >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+        fi
+        mkdir -p out
+        jq -n --arg today "$today" --arg week "$week" --arg weekid "$weekid" --arg title "$title" --arg tz "$TZ" \
+          '{today:$today, week:$week, week_id:$weekid, issue_title:$title, timezone:$tz}' > out/run.json

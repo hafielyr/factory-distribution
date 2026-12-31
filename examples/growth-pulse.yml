@@ -1,0 +1,31 @@
+# Copy to the product repo's .github/workflows/. Replace the metrics step with the product's own.
+name: Growth pulse
+
+on:
+  schedule:
+    - cron: "7 0 * * *" # 07:07 Asia/Jakarta
+  workflow_dispatch:
+
+concurrency:
+  group: growth-pulse
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  pulse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: growth
+    steps:
+      - uses: actions/checkout@v7
+
+      # Product-specific: write out/metrics.md with yesterday's and the last 7 days' numbers. Counts only.
+      - name: Read the numbers
+        run: ./growth/metrics.sh daily
+
+      - uses: hafielyr/factory-distribution/growth/pulse@v1
+        with:
+          github-token: ${{ github.token }}
